@@ -1,5 +1,5 @@
 # IncidentIQ
-
+**live demo:** https://incideniq-n.streamlit.app
 AI SRE copilot for application logs. Upload logs, detect incident
 windows with anomaly detection, and get an incident timeline with
 probable root cause and severity.

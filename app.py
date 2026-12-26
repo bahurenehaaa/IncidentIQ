@@ -34,10 +34,17 @@ st.subheader("AI SRE Copilot for application logs")
 
 uploaded = st.file_uploader("Upload a .log or .txt file", type=["log", "txt"])
 
-if uploaded is None:
-    st.info("Upload sample.log to see the dashboard.")
+if st.button("▶ Try with sample data (3 injected incidents)"):
+    with open("sample.log", encoding="utf-8") as f:
+        st.session_state["lines"] = f.read().splitlines()
+
+if uploaded is not None:
+    st.session_state["lines"] = uploaded.read().decode("utf-8", errors="ignore").splitlines()
+
+if "lines" not in st.session_state:
+    st.info("Upload a log file, or click the sample button to see the dashboard.")
 else:
-    lines = uploaded.read().decode("utf-8", errors="ignore").splitlines()
+    lines = st.session_state["lines"]
     df, skipped = parse_logs(lines)
 
     errors = df[df["level"] == "ERROR"]
