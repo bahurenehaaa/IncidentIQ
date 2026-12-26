@@ -9,7 +9,7 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 st.set_page_config(page_title="IncidentIQ", page_icon="🚨", layout="wide")
 
 LOG_PATTERN = re.compile(
-    r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) (INFO|WARN|ERROR) (\S+) (.*) latency_ms=(\d+)$"
+    r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) (DEBUG|INFO|WARN|WARNING|ERROR|CRITICAL|FATAL) (\S+) (.*?)(?: latency_ms=(\d+))?$"
 )
 
 def parse_logs(lines):
@@ -20,12 +20,13 @@ def parse_logs(lines):
             skipped += 1
             continue
         ts, level, service, message, latency = match.groups()
+        level = {"WARNING": "WARN", "CRITICAL": "ERROR", "FATAL": "ERROR"}.get(level, level)
         rows.append({
             "timestamp": pd.to_datetime(ts),
             "level": level,
             "service": service,
             "message": message,
-            "latency_ms": int(latency),
+            "latency_ms": int(latency or 0s),
         })
     return pd.DataFrame(rows), skipped
 
