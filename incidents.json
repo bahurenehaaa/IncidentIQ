@@ -1,0 +1,20 @@
+[
+  {
+    "service": "db",
+    "message": "connection pool exhausted, timeout waiting for connection",
+    "start": "2026-12-26 02:40:00",
+    "end": "2026-12-26 02:52:00"
+  },
+  {
+    "service": "payments",
+    "message": "gateway timeout after 30000ms",
+    "start": "2026-12-26 03:30:00",
+    "end": "2026-12-26 03:40:00"
+  },
+  {
+    "service": "auth",
+    "message": "token validation failed, signing key mismatch",
+    "start": "2026-12-26 04:20:00",
+    "end": "2026-12-26 04:28:00"
+  }
+]
