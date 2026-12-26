@@ -1,34 +1,14 @@
-import re
+
 import pandas as pd
 import plotly.express as px
 import streamlit as st
 from sklearn.ensemble import IsolationForest
 from sklearn.cluster import KMeans 
 from sklearn.feature_extraction.text import TfidfVectorizer
+from core import parse_logs
 
 st.set_page_config(page_title="IncidentIQ", page_icon="🚨", layout="wide")
 
-LOG_PATTERN = re.compile(
-    r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) (DEBUG|INFO|WARN|WARNING|ERROR|CRITICAL|FATAL) (\S+) (.*?)(?: latency_ms=(\d+))?$"
-)
-
-def parse_logs(lines):
-    rows, skipped = [], 0
-    for line in lines:
-        match = LOG_PATTERN.match(line.strip())
-        if not match:
-            skipped += 1
-            continue
-        ts, level, service, message, latency = match.groups()
-        level = {"WARNING": "WARN", "CRITICAL": "ERROR", "FATAL": "ERROR"}.get(level, level)
-        rows.append({
-            "timestamp": pd.to_datetime(ts),
-            "level": level,
-            "service": service,
-            "message": message,
-            "latency_ms": int(latency or 0),
-        })
-    return pd.DataFrame(rows), skipped
 
 st.title("🚨 IncidentIQ")
 st.subheader("AI SRE Copilot for application logs")

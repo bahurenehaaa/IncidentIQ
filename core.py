@@ -1,24 +1,106 @@
+import json
 import re
+
 import pandas as pd
+
 from sklearn.ensemble import IsolationForest
+
 
 LOG_PATTERN = re.compile(
     r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) (DEBUG|INFO|WARN|WARNING|ERROR|CRITICAL|FATAL) (\S+) (.*?)(?: latency_ms=(\d+))?$"
 )
 
+APACHE_PATTERN = re.compile(
+    r'\[(\d{2}/[A-Za-z]{3}/\d{4}:\d{2}:\d{2}:\d{2}) [^\]]+\] "(\S+) (\S+) [^"]*" (\d{3})'
+)
+
+GENERIC_TS = re.compile(r"(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2})")
+GENERIC_LEVEL = re.compile(r"\b(DEBUG|INFO|WARN|WARNING|ERROR|CRITICAL|FATAL)\b", re.IGNORECASE)
+
+LEVEL_MAP = {"WARNING": "WARN", "CRITICAL": "ERROR", "FATAL": "ERROR"}
+
+
+def _row(ts, level, service, message, latency=0):
+    level = str(level).upper()
+    return {
+        "timestamp": pd.to_datetime(ts),
+        "level": LEVEL_MAP.get(level, level),
+        "service": str(service),
+        "message": str(message),
+        "latency_ms": int(latency or 0),
+    }
+
+
+def _parse_json(line):
+    try:
+        data = json.loads(line)
+    except (json.JSONDecodeError, TypeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    ts = data.get("timestamp") or data.get("time") or data.get("ts") or data.get("@timestamp")
+    level = data.get("level") or data.get("severity") or "INFO"
+    service = data.get("service") or data.get("app") or data.get("logger") or "unknown"
+    message = data.get("message") or data.get("msg") or data.get("event") or ""
+    latency = data.get("latency_ms") or data.get("duration_ms") or 0
+    if ts is None:
+        return None
+    try:
+        return _row(ts, level, service, message, latency)
+    except (ValueError, TypeError):
+        return None
+
+
+def _parse_apache(line):
+    match = APACHE_PATTERN.search(line)
+    if not match:
+        return None
+    ts, method, path, status = match.groups()
+    status = int(status)
+    level = "ERROR" if status >= 500 else "WARN" if status >= 400 else "INFO"
+    try:
+        return _row(pd.to_datetime(ts, format="%d/%b/%Y:%H:%M:%S"),
+                    level, "web", f"{method} {path} -> {status}")
+    except (ValueError, TypeError):
+        return None
+
+
+def _parse_generic(line):
+    ts_match = GENERIC_TS.search(line)
+    level_match = GENERIC_LEVEL.search(line)
+    if not ts_match or not level_match:
+        return None
+    try:
+        return _row(ts_match.group(1), level_match.group(1), "unknown", line)
+    except (ValueError, TypeError):
+        return None
+
+
 def parse_logs(lines):
     rows, skipped = [], 0
     for line in lines:
-        match = LOG_PATTERN.match(line.strip())
-        if not match:
-            skipped += 1
+        line = line.strip()
+        if not line:
             continue
-        ts, level, service, message, latency = match.groups()
-        level = {"WARNING": "WARN", "CRITICAL": "ERROR", "FATAL": "ERROR"}.get(level, level)
-        rows.append({"timestamp": pd.to_datetime(ts), "level": level,
-                     "service": service, "message": message,
-                     "latency_ms": int(latency or 0)})
+        if line.startswith("{"):
+            row = _parse_json(line)
+            if row is None:
+                skipped += 1
+            else:
+                rows.append(row)
+            continue
+        match = LOG_PATTERN.match(line)
+        if match:
+            ts, level, service, message, latency = match.groups()
+            rows.append(_row(ts, level, service, message, latency))
+            continue
+        row = _parse_apache(line) or _parse_generic(line)
+        if row is None:
+            skipped += 1
+        else:
+            rows.append(row)
     return pd.DataFrame(rows), skipped
+
 
 def recommended_action(cause):
     cause = cause.lower()
@@ -29,6 +111,7 @@ def recommended_action(cause):
     if "signing key" in cause:
         return "Verify auth signing-key rotation and key version across services."
     return "Inspect the failing service logs around the incident window."
+
 
 def analyze_logs(lines):
     df, skipped = parse_logs(lines)
