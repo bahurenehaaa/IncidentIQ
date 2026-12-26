@@ -27,17 +27,18 @@ automates the first pass: parse, measure, detect, explain.
 
 ## Architecture
 
-```mermaid
+```mermaid 
 flowchart LR
-    A[Log file upload] --> B[Parser<br/>core.py]
-    B --> C[Per-minute features]
-    C --> D[Isolation Forest<br/>anomaly detection]
-    D --> E[Incident windows<br/>+ probable cause]
-    E --> F[Streamlit dashboard]
-    E --> G[FastAPI /analyze]
-    E --> H[MCP server tools]
-    B --> I[TF-IDF + KMeans<br/>error clusters] 
-    ```
+A[Log file upload] --> B[Parser<br/>core.py]
+B --> C[Per-minute features]
+C --> D[Isolation Forest<br/>anomaly detection]
+D --> E[Incident windows<br/>+ probable cause]
+E --> F[Streamlit dashboard]
+E --> G[FastAPI /analyze]
+E --> H[MCP server tools]
+B --> I[TF-IDF + KMeans<br/>error clusters] 
+```
+
 ## Results (synthetic benchmark)
 - 5,616 log lines parsed, 594 errors (10.6% error rate)
 - 3 injected incidents, 3 detected with correct service and cause:
