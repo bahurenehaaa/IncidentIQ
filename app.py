@@ -26,7 +26,7 @@ def parse_logs(lines):
             "level": level,
             "service": service,
             "message": message,
-            "latency_ms": int(latency or 0s),
+            "latency_ms": int(latency or 0),
         })
     return pd.DataFrame(rows), skipped
 
