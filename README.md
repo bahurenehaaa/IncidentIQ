@@ -25,6 +25,19 @@ automates the first pass: parse, measure, detect, explain.
 6. One shared core engine powers three interfaces: Streamlit dashboard,
    FastAPI endpoint, and an MCP server for AI tools.
 
+## Architecture
+
+```mermaid
+flowchart LR
+    A[Log file upload] --> B[Parser<br/>core.py]
+    B --> C[Per-minute features]
+    C --> D[Isolation Forest<br/>anomaly detection]
+    D --> E[Incident windows<br/>+ probable cause]
+    E --> F[Streamlit dashboard]
+    E --> G[FastAPI /analyze]
+    E --> H[MCP server tools]
+    B --> I[TF-IDF + KMeans<br/>error clusters] 
+    ```
 ## Results (synthetic benchmark)
 - 5,616 log lines parsed, 594 errors (10.6% error rate)
 - 3 injected incidents, 3 detected with correct service and cause:
