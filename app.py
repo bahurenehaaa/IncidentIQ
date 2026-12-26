@@ -3,6 +3,8 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 from sklearn.ensemble import IsolationForest
+from sklearn.cluster import KMeans 
+from sklearn.feature_extraction.text import TfidfVectorizer
 
 st.set_page_config(page_title="IncidentIQ", page_icon="🚨", layout="wide")
 
@@ -99,6 +101,40 @@ else:
 
     if incidents:
         st.dataframe(pd.DataFrame(incidents), use_container_width=True)
+        def recommended_action(cause):
+            cause = cause.lower()
+            if "connection pool" in cause:
+                return "Check DB pool size, slow queries and connection leaks; add pool saturation alerts."
+            if "gateway timeout" in cause:
+                return "Check payment gateway latency/status, retry policy and timeout budget."
+            if "signing key" in cause:
+                return "Verify auth signing-key rotation and key version across services."
+            return "Inspect the failing service logs around the incident window."
+
+        report_lines = [
+            "# IncidentIQ Report",
+            "",
+            f"Log lines parsed: {len(df):,}",
+            f"Errors: {len(errors):,} ({error_rate:.1f}%)",
+            f"Incidents detected: {len(incidents)}",
+            "",
+        ]
+        for i, inc in enumerate(incidents, 1):
+            report_lines += [
+                f"## Incident {i}: {inc['service']} ({inc['severity']})",
+                f"- Window: {inc['start']} - {inc['end']} ({inc['duration_min']} min)",
+                f"- Errors in window: {inc['errors']}",
+                f"- Probable cause: {inc['probable_cause']}",
+                f"- Recommended action: {recommended_action(inc['probable_cause'])}",
+                "",
+            ]
+        report = "\n".join(report_lines)
+        st.download_button(
+            "Download incident report (.md)",
+            report,
+            file_name="incidentiq-report.md",
+            mime="text/markdown",
+        )
     else:
         st.success("No incidents detected.")
 
@@ -109,3 +145,19 @@ else:
               .sort_values("count", ascending=False),
         use_container_width=True,
     )
+    st.subheader("Error clusters (TF-IDF + KMeans)")
+    if len(errors) >= 3:
+        vectorizer = TfidfVectorizer()
+        matrix = vectorizer.fit_transform(errors["message"])
+        k = min(3, errors["message"].nunique())
+        labels = KMeans(n_clusters=k, n_init=10, random_state=42).fit_predict(matrix)
+        clustered = errors.assign(cluster=labels)
+        summary = (
+            clustered.groupby("cluster")
+            .agg(count=("message", "size"),
+                 service=("service", lambda s: s.mode().iloc[0]),
+                 representative_error=("message", lambda s: s.mode().iloc[0]))
+            .reset_index()
+            .sort_values("count", ascending=False)
+        )
+        st.dataframe(summary, use_container_width=True)
