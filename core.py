@@ -110,6 +110,8 @@ def recommended_action(cause):
         return "Check payment gateway latency/status, retry policy and timeout budget."
     if "signing key" in cause:
         return "Verify auth signing-key rotation and key version across services."
+    if "latency" in cause or "heap" in cause:
+        return "Check heap/memory trend and GC pauses; look for leaks and restart if saturating."
     return "Inspect the failing service logs around the incident window."
 
 
@@ -149,6 +151,52 @@ def analyze_logs(lines):
                 "severity": "HIGH" if len(window) >= 150 else "MEDIUM",
                 "recommended_action": recommended_action(top[1]),
             })
+    # Second detector: sustained latency with few errors (memory-leak shape).
+    # Isolation Forest above needs an error spike, so it misses quiet creep.
+    baseline = features["avg_latency"].median()
+    threshold = max(1500, baseline * 3)
+    slow = features[features["avg_latency"] > threshold].copy()
+    if len(slow):
+        slow["gap"] = slow["minute"].diff().dt.total_seconds() / 60
+        slow["group"] = (slow["gap"] > 2).cumsum()
+        for _, group in slow.groupby("group"):
+            if len(group) < 5:  # must be sustained, not one slow minute
+                continue
+            start, end = group["minute"].min(), group["minute"].max()
+            start_s, end_s = start.strftime("%H:%M"), end.strftime("%H:%M")
+            if any(i["start"] <= end_s and i["end"] >= start_s for i in incidents):
+                continue  # already covered by an error incident
+            window = df[(df["timestamp"] >= start) &
+                        (df["timestamp"] < end + pd.Timedelta(minutes=1))]
+            service = window.groupby("service")["latency_ms"].mean().idxmax()
+            incidents.append({
+                "start": start_s, "end": end_s,
+                "duration_min": int((end - start).total_seconds() / 60) + 1,
+                "errors": int((window["level"] == "ERROR").sum()),
+                "service": service,
+                "probable_cause": "sustained high latency, heap usage rising (possible memory leak)",
+                "severity": "HIGH" if group["avg_latency"].max() > 4000 else "MEDIUM",
+                "recommended_action": recommended_action("latency heap"),
+            })
+    incidents.sort(key=lambda i: i["start"])
+    # Merge fragments of the same failure split by a few quiet minutes.
+    merged = []
+    for inc in incidents:
+        if (merged and inc["service"] == merged[-1]["service"]
+                and inc["probable_cause"] == merged[-1]["probable_cause"]):
+            gap = (pd.to_datetime(inc["start"], format="%H:%M")
+                   - pd.to_datetime(merged[-1]["end"], format="%H:%M")
+                   ).total_seconds() / 60
+            if gap <= 10:
+                merged[-1]["end"] = inc["end"]
+                merged[-1]["errors"] += inc["errors"]
+                merged[-1]["duration_min"] = int(
+                    (pd.to_datetime(inc["end"], format="%H:%M")
+                     - pd.to_datetime(merged[-1]["start"], format="%H:%M")
+                     ).total_seconds() / 60) + 1
+                continue
+        merged.append(inc)
+    incidents = merged
     return {"parsed": int(len(df)), "skipped": int(skipped),
             "errors": int(len(errors)),
             "error_rate": round(len(errors) / len(df) * 100, 1),
