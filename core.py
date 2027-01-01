@@ -17,7 +17,13 @@ APACHE_PATTERN = re.compile(
 GENERIC_TS = re.compile(r"(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2})")
 GENERIC_LEVEL = re.compile(r"\b(DEBUG|INFO|WARN|WARNING|ERROR|CRITICAL|FATAL)\b", re.IGNORECASE)
 
-LEVEL_MAP = {"WARNING": "WARN", "CRITICAL": "ERROR", "FATAL": "ERROR"}
+APACHE_ERROR_PATTERN = re.compile(
+    r"^\[\w{3} (\w{3}) (\d{1,2}) (\d{2}:\d{2}:\d{2}) (\d{4})\] \[(\w+)\] (.*)$"
+)
+
+LEVEL_MAP = {"WARNING": "WARN", "CRITICAL": "ERROR", "FATAL": "ERROR",
+             "NOTICE": "INFO", "EMERG": "ERROR", "ALERT": "ERROR",
+             "CRIT": "ERROR"}
 
 
 def _row(ts, level, service, message, latency=0):
@@ -65,6 +71,19 @@ def _parse_apache(line):
         return None
 
 
+def _parse_apache_error(line):
+    match = APACHE_ERROR_PATTERN.match(line)
+    if not match:
+        return None
+    month, day, time, year, level, message = match.groups()
+    try:
+        ts = pd.to_datetime(f"{day} {month} {year} {time}",
+                            format="%d %b %Y %H:%M:%S")
+        return _row(ts, level, "apache", message)
+    except (ValueError, TypeError):
+        return None
+
+
 def _parse_generic(line):
     ts_match = GENERIC_TS.search(line)
     level_match = GENERIC_LEVEL.search(line)
@@ -94,7 +113,7 @@ def parse_logs(lines):
             ts, level, service, message, latency = match.groups()
             rows.append(_row(ts, level, service, message, latency))
             continue
-        row = _parse_apache(line) or _parse_generic(line)
+        row = _parse_apache(line) or _parse_apache_error(line) or _parse_generic(line)
         if row is None:
             skipped += 1
         else:
